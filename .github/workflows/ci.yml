@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y shellcheck age
+        
+    - name: ShellCheck
+      run: |
+        shellcheck -s bash openclaw-secret-manager
+        
+    - name: Test script syntax
+      run: |
+        bash -n openclaw-secret-manager
+        
+    - name: Test init
+      run: |
+        chmod +x openclaw-secret-manager
+        ./openclaw-secret-manager init
+        test -f ~/.config/openclaw-secret-manager/config.yaml
+        test -f ~/.config/openclaw-secret-manager/keys/master.key
+        
+    - name: Test local backend
+      run: |
+        ./openclaw-secret-manager set --backend local --key test/secret --value "test-value"
+        VALUE=$(./openclaw-secret-manager get --backend local --key test/secret)
+        if [ "$VALUE" != "test-value" ]; then
+          echo "Local backend test failed"
+          exit 1
+        fi
+        
+    - name: Test audit logging
+      run: |
+        ./openclaw-secret-manager audit show | grep -q "SET"
+        ./openclaw-secret-manager audit show | grep -q "ACCESS"
+        
+    - name: Test rotation
+      run: |
+        ./openclaw-secret-manager rotate --backend local --key test/secret --generate --length 16
+        NEW_VALUE=$(./openclaw-secret-manager get --backend local --key test/secret)
+        if [ -z "$NEW_VALUE" ]; then
+          echo "Rotation test failed"
+          exit 1
+        fi
+        ./openclaw-secret-manager audit show | grep -q "ROTATE"
